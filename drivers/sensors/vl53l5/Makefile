@@ -102,7 +102,7 @@ endif
 
 KDIR = /lib/modules/$(shell uname -r)/build
 
-ccflags-y	+= -I$(src)/inc
+subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/inc
 ccflags-y	+= -I$(src)/bare_driver/common/inc
 ccflags-y	+= -I$(src)/bare_driver/api/inc
 ccflags-y	+= -I$(src)/bare_driver/dci/inc
