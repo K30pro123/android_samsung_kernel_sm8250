@@ -108,6 +108,7 @@ subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/api/inc
 subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/dci/inc
 subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/platform/inc
 ccflags-y += -Wall -Werror -Wno-missing-braces
+ccflags-y += -Wno-error=unused-but-set-variable
 
 
 ifeq "$(RANGE_SERVICING)" "INTERRUPT"
