@@ -1,4 +1,4 @@
-name: Build for r8q
+name: Build for c2q
 
 on:
   workflow_dispatch:
@@ -8,8 +8,8 @@ permissions:
   actions: write
 
 jobs:
-  build-r8q:
+  build-c2q:
     uses: ./.github/workflows/build.yml
     with:
-      device: r8q
-      device_name: Galaxy S20 FE
+      device: c2q
+      device_name: Galaxy Note20 Ultra 5G
