@@ -103,11 +103,12 @@ endif
 KDIR = /lib/modules/$(shell uname -r)/build
 
 subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/inc
-ccflags-y	+= -I$(src)/bare_driver/common/inc
-ccflags-y	+= -I$(src)/bare_driver/api/inc
-ccflags-y	+= -I$(src)/bare_driver/dci/inc
-ccflags-y	+= -I$(src)/platform/inc
-ccflags-y	+= -Wall -Werror -Wno-missing-braces
+subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/common/inc
+subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/api/inc
+subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/bare_driver/dci/inc
+subdir-ccflags-y += -I$(srctree)/drivers/sensors/vl53l5/platform/inc
+ccflags-y += -Wall -Werror -Wno-missing-braces
+
 
 ifeq "$(RANGE_SERVICING)" "INTERRUPT"
 ccflags-y += -DVL53L5_INTERRUPT
