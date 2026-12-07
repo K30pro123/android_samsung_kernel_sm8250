@@ -13,6 +13,7 @@
 #include "sec_ts.h"
 #include <linux/proc_fs.h>
 #pragma GCC diagnostic ignored "-Wvla"
+extern void sec_tsp_sponge_log(char *log_str);
 static void sec_ts_sponge_dump_flush(struct sec_ts_data *ts, int dump_area)
 {
 	int i, ret;
