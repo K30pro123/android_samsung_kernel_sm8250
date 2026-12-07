@@ -11,6 +11,10 @@
  */
 
 #include "sec_ts.h"
+#include <linux/proc_fs.h>
+#pragma GCC diagnostic ignored "-Wvla"
+void sec_ts_sponge_dump_flush(struct sec_ts_data 
+ *ts, u32 dump_area);
 
 struct sec_ts_data *tsp_info;
 
