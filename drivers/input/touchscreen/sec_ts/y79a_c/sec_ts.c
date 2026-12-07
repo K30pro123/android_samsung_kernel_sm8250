@@ -2410,7 +2410,7 @@ static int sec_ts_parse_dt(struct i2c_client *client)
 				if (pdata->bringup == 4)
 					pdata->bringup = 3;
 			} else {
-				u32 lcd_id[lcd_id_num];
+				u32 lcd_id[10];
 
 				of_property_read_u32_array(np, "sec,select_lcdid", lcd_id, lcd_id_num);
 
