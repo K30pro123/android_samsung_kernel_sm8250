@@ -10,14 +10,19 @@ NC='\033[0m'
 
 BUILD_MODE="${BUILD_MODE:-ksu}"
 case "$BUILD_MODE" in
-    ksu|stock)
+    ksu|stock|susfs)
         MODE_CONFIG="vendor/not/${BUILD_MODE}.config"
         ;;
     *)
-        echo "Invalid BUILD_MODE '$BUILD_MODE'; expected ksu or stock." >&2
+        echo "Invalid BUILD_MODE '$BUILD_MODE'; expected ksu, stock, or susfs." >&2
         exit 1
         ;;
 esac
+
+if [ "$BUILD_MODE" = susfs ] && [ "${DEVICE:-}" != c2q ]; then
+    echo "BUILD_MODE=susfs is currently supported only for DEVICE=c2q." >&2
+    exit 1
+fi
 
 BUILD_DATE="${BUILD_DATE:-$(date '+%Y%m%d')}"
 ZIPNAME="not-${BUILD_MODE}-${BUILD_DATE}.zip"
@@ -34,7 +39,6 @@ if test -z "$(git rev-parse --show-cdup 2>/dev/null)" &&
 fi
 
 git submodule update --init --recursive
-git submodule update --init --remote --recursive
 
 export PATH="$TC_DIR/bin:$PATH"
 
@@ -46,14 +50,45 @@ echo -e "${YELLOW}building with: $DEFCONFIG${NC}"
 make O=out ARCH=arm64 $DEFCONFIG
 make O=out ARCH=arm64 olddefconfig
 
+assert_config() {
+    if ! grep -qxF "$1" out/.config; then
+        echo "Required configuration missing: $1" >&2
+        exit 1
+    fi
+}
+
 if [ "$BUILD_MODE" = ksu ]; then
     if ! grep -qx 'CONFIG_KSU=y' out/.config; then
         echo "KernelSU was not enabled in the generated configuration." >&2
         exit 1
     fi
-elif grep -Eq '^CONFIG_KSU=[ym]$' out/.config; then
+elif [ "$BUILD_MODE" = stock ] && grep -Eq '^CONFIG_KSU=[ym]$' out/.config; then
     echo "KernelSU is still enabled in the stock configuration." >&2
     exit 1
+elif [ "$BUILD_MODE" = susfs ]; then
+    for cfg in \
+        'CONFIG_KSU=y' \
+        'CONFIG_KSU_SUSFS=y' \
+        'CONFIG_KSU_SUSFS_SUS_PATH=y' \
+        'CONFIG_KSU_SUSFS_SUS_KSTAT=y' \
+        'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
+        'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y' \
+        'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y' \
+        'CONFIG_DEFERRED_INITCALLS=y' \
+        'CONFIG_BCM_DHD_WLAN=y' \
+        'CONFIG_BROADCOM_WIFI=y' \
+        'CONFIG_BCM4375=y' \
+        'CONFIG_BCMDHD_PCIE=y' \
+        'CONFIG_LTO=y' \
+        'CONFIG_LTO_CLANG=y' \
+        'CONFIG_THINLTO=y' \
+        '# CONFIG_KSU_MANUAL_HOOK is not set' \
+        '# CONFIG_KSU_SUSFS_SUS_MOUNT is not set' \
+        '# CONFIG_KSU_SUSFS_SUS_MAP is not set' \
+        '# CONFIG_KSU_SUSFS_SPOOF_UNAME is not set' \
+        '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set'; do
+        assert_config "$cfg"
+    done
 fi
 
 echo -e "\n${YELLOW}Starting compilation...${NC}\n"
