@@ -1,0 +1,112 @@
+name: Build 4.19.331 c2q SUSFS
+
+run-name: "c2q SUSFS build #${{ github.run_number }}"
+
+on:
+  push:
+    branches:
+      - susfs-419331-c2q
+    paths:
+      - '.github/workflows/susfs-419331-c2q.yml'
+      - 'arch/arm64/configs/vendor/not/susfs.config'
+      - 'build.sh'
+      - 'block/**'
+      - 'drivers/**'
+      - 'fs/**'
+      - 'include/**'
+      - 'kernel/**'
+      - 'mm/**'
+      - 'security/**'
+      - 'KernelSU'
+      - '.gitmodules'
+  workflow_dispatch:
+    inputs:
+      source_ref:
+        description: "Branch or commit to build (default: SUSFS test branch)"
+        required: true
+        type: string
+        default: susfs-419331-c2q
+
+permissions:
+  contents: read
+
+concurrency:
+  group: susfs-419331-c2q-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build c2q kernel + AnyKernel artifact
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    steps:
+      - name: Checkout pinned source and submodules
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.source_ref || github.ref }}
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential cpio flex libelf-dev libncurses-dev \
+            libssl-dev lz4 python3 rsync unzip zip zstd
+
+      - name: Build c2q in SUSFS mode
+        env:
+          DEVICE: c2q
+          BUILD_MODE: susfs
+          BUILD_DATE: ${{ github.run_number }}
+        run: bash build.sh
+
+      - name: Assert final configuration and collect checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cfg=out/.config
+          test -s "$cfg"
+          required=(
+            CONFIG_KSU=y
+            CONFIG_KSU_SUSFS=y
+            CONFIG_KSU_SUSFS_SUS_PATH=y
+            CONFIG_KSU_SUSFS_SUS_KSTAT=y
+            CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
+            CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
+            CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
+            CONFIG_DEFERRED_INITCALLS=y
+            CONFIG_BCM_DHD_WLAN=y
+            CONFIG_BROADCOM_WIFI=y
+            CONFIG_BCM4375=y
+            CONFIG_BCMDHD_PCIE=y
+            CONFIG_LTO=y
+            CONFIG_LTO_CLANG=y
+            CONFIG_THINLTO=y
+          )
+          for item in "${required[@]}"; do
+            grep -qxF "$item" "$cfg" || { echo "Missing required config: $item" >&2; exit 1; }
+          done
+          disabled=(
+            '# CONFIG_KSU_MANUAL_HOOK is not set'
+            '# CONFIG_KSU_SUSFS_SUS_MOUNT is not set'
+            '# CONFIG_KSU_SUSFS_SUS_MAP is not set'
+            '# CONFIG_KSU_SUSFS_SPOOF_UNAME is not set'
+            '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set'
+          )
+          for item in "${disabled[@]}"; do
+            grep -qxF "$item" "$cfg" || { echo "Unexpected enabled config: $item" >&2; exit 1; }
+          done
+          mkdir -p artifacts
+          cp "$cfg" artifacts/c2q-final.config
+          cp out/arch/arm64/boot/Image out/arch/arm64/boot/dtbo.img out/arch/arm64/boot/dtb artifacts/
+          cp not-susfs-*.zip artifacts/
+          (cd artifacts && sha256sum * > SHA256SUMS)
+
+      - name: Upload build artifacts (no Release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: susfs-419331-c2q-${{ github.run_number }}
+          path: artifacts/
+          if-no-files-found: error
+          retention-days: 14
