@@ -47,8 +47,8 @@ bash scripts/download_clang.sh "$TC_DIR"
 mkdir -p out
 echo -e "${YELLOW}building with: $DEFCONFIG${NC}"
 
-make O=out ARCH=arm64 $DEFCONFIG
-make O=out ARCH=arm64 olddefconfig
+make O=out ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 $DEFCONFIG
+make O=out ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 olddefconfig
 
 assert_config() {
     if ! grep -qxF "$1" out/.config; then
