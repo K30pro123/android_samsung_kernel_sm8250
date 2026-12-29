@@ -1,0 +1,288 @@
+name: Build AstroByteX c2q Android 16 (KSU 32750 + NoMount)
+
+on:
+  workflow_dispatch:
+    inputs:
+      android_patch_level:
+        description: "Android security patch level of your installed ROM (YYYY-MM; AstroByteX release baseline: 2026-10)"
+        required: true
+        default: "2026-10"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: c2q-astrobytex-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-c2q:
+    name: Build c2q kernel, boot.img, dtbo.img, and NoMount module
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    env:
+      KERNEL_COMMIT: 82e0feaf6a1461d257787e168df107d3881e6dbf
+      KSU_COMMIT: b73448fd1dd4aa0cb9e760520f49fa558490c109
+      KSU_VERSION_CODE: "32750"
+      KSU_PACKAGE_NAME: me.weishu.kernelsu
+      KSU_MANAGER_SIGNATURE_SHA256: c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6
+      NOMOUNT_COMMIT: dcd77d03e9912f397a586d7da81694d1628f170e
+      NOMOUNT_MODULE: NoMount-v2.3.1-release-785.zip
+      NOMOUNT_MODULE_SHA256: f430f0c881521dc8e3bf84d29ef8c6ac1ff86af152a44ef0735613f30bac445e
+      ANDROID_PATCH_LEVEL: ${{ inputs.android_patch_level }}
+
+    defaults:
+      run:
+        shell: bash
+        working-directory: source
+
+    steps:
+      - name: Checkout the exact AstroByteX c2q Android 16 source
+        uses: actions/checkout@v5
+        with:
+          repository: AstroByteX-Code/android_kernel_samsung_sm8250
+          ref: 82e0feaf6a1461d257787e168df107d3881e6dbf
+          path: source
+          fetch-depth: 1
+          submodules: false
+
+      - name: Verify source revision and patch-level input
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$KERNEL_COMMIT"
+          [[ "$ANDROID_PATCH_LEVEL" =~ ^[0-9]{4}-(0[1-9]|1[0-2])$ ]] || {
+            echo "android_patch_level must use YYYY-MM, for example 2026-10" >&2
+            exit 1
+          }
+          echo "Kernel source: $(git rev-parse HEAD)"
+          echo "Android patch level: $ANDROID_PATCH_LEVEL"
+
+      - name: Install build dependencies
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            bc bison build-essential ccache curl flex gcc-aarch64-linux-gnu \
+            gcc-arm-linux-gnueabi git libelf-dev libncurses-dev libssl-dev \
+            lz4 make python3 unzip zip zstd wget dwarves adb jq \
+            binutils-aarch64-linux-gnu llvm lld xz-utils
+
+      - name: Initialize source-pinned submodules
+        run: |
+          set -euo pipefail
+          git submodule update --init --recursive
+          test "$(git rev-parse HEAD)" = "$KERNEL_COMMIT"
+          test -x mkbootimg/mkbootimg.py || test -f mkbootimg/mkbootimg.py
+          test -L fs/nomount
+          test "$(readlink fs/nomount)" = "../NoMount/kernel/src"
+          test -f Baseband-guard/.git || test -f Baseband-guard/README.md
+
+      - name: Pin AstroByteX KSU 32750 and NoMount v2.3.1 sources
+        run: |
+          set -euo pipefail
+
+          git -C KernelSU remote set-url origin https://github.com/AstroByteX-Code/KernelSU.git
+          git -C KernelSU fetch --depth=1 origin "$KSU_COMMIT"
+          git -C KernelSU checkout --detach "$KSU_COMMIT"
+          test "$(git -C KernelSU rev-parse HEAD)" = "$KSU_COMMIT"
+          grep -Fqx 'CFLAGS_ksu.o += -DKSU_VERSION=32750' KernelSU/kernel/Makefile
+          grep -Fq 'config KSU_HACK_ARM64_BRANCH_LINK' KernelSU/kernel/Kconfig
+
+          git -C NoMount remote set-url origin https://github.com/maxsteeel/nomount.git
+          git -C NoMount fetch --depth=1 origin refs/tags/v2.3.1
+          git -C NoMount checkout --detach "$NOMOUNT_COMMIT"
+          test "$(git -C NoMount rev-parse HEAD)" = "$NOMOUNT_COMMIT"
+          grep -Fq 'config NOMOUNT' NoMount/kernel/src/Kconfig
+
+          grep -Fqx 'source "fs/nomount/Kconfig"' fs/Kconfig
+          grep -Fqx 'obj-$(CONFIG_NOMOUNT) += nomount/' fs/Makefile
+
+      - name: Preserve KSU identity, disable SUSFS, and enable NoMount
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          manager_makefile = Path("KernelSU/kernel/Makefile")
+          source = manager_makefile.read_text()
+          old_package = "KSU_PACKAGE_NAME := who.is.skye.kernalsu"
+          new_package = "KSU_PACKAGE_NAME := me.weishu.kernelsu"
+          if source.count(old_package) != 1:
+              raise SystemExit("Expected exactly one Astro KSU Manager package declaration; refusing an unreviewed edit")
+          if source.count("KSU_EXPECTED_HASH := c371061b19d8c7d7d6133c6a9bafe198fa944e50c1b31c9d8daa8d7f1fc2d2d6") != 1:
+              raise SystemExit("The Manager signing hash differs from the currently pinned Astro KSU fork")
+          manager_makefile.write_text(source.replace(old_package, new_package, 1))
+
+          ksu_kconfig = Path("KernelSU/kernel/Kconfig").read_text()
+          susfs_options = [
+              "KSU_SUSFS",
+              "KSU_SUSFS_SUS_PATH",
+              "KSU_SUSFS_SUS_MOUNT",
+              "KSU_SUSFS_SUS_KSTAT",
+              "KSU_SUSFS_SPOOF_UNAME",
+              "KSU_SUSFS_ENABLE_LOG",
+              "KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS",
+              "KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG",
+              "KSU_SUSFS_OPEN_REDIRECT",
+              "KSU_SUSFS_SUS_MAP",
+              "KSU_SUSFS_PRIORITY_UID_FILTER",
+              "KSU_SUSFS_SUS_MEMFD",
+          ]
+          for symbol in susfs_options:
+              if not re.search(r"^config " + re.escape(symbol) + r"\b", ksu_kconfig, re.MULTILINE):
+                  raise SystemExit(f"Pinned KSU source does not define expected SUSFS option to disable: {symbol}")
+
+          nomount_kconfig = Path("NoMount/kernel/src/Kconfig").read_text()
+          if not re.search(r"^config NOMOUNT\b", nomount_kconfig, re.MULTILINE):
+              raise SystemExit("Pinned NoMount source does not define CONFIG_NOMOUNT")
+
+          config_file = Path("arch/arm64/configs/ksu.config")
+          config = config_file.read_text()
+          if "CONFIG_KSU=y" not in config or "CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y" not in config:
+              raise SystemExit("AstroByteX c2q KSU config or branch-link hook is missing")
+
+          symbols_to_enable = ["NOMOUNT"]
+          symbols_to_disable = susfs_options
+          for symbol in symbols_to_enable + symbols_to_disable:
+              config = re.sub(
+                  r"(?m)^(?:CONFIG_" + re.escape(symbol) + r"=[^\n]*|# CONFIG_" + re.escape(symbol) + r" is not set)\n?",
+                  "",
+                  config,
+              )
+          config = config.rstrip() + "\n\n# CI-only: disable all KernelSU SUSFS options; enable NoMount v2.3.1\n"
+          config += "".join(f"# CONFIG_{symbol} is not set\n" for symbol in symbols_to_disable)
+          config += "".join(f"CONFIG_{symbol}=y\n" for symbol in symbols_to_enable)
+          config_file.write_text(config)
+          print(f"Preserved Manager package {new_package}; disabled all SUSFS options and enabled NoMount.")
+          PY
+
+      - name: Keep pinned submodules and use the selected Android patch level
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+
+          path = Path("build_boot.sh")
+          script = path.read_text()
+          shebang = "#!/bin/sh\n"
+          if script.count(shebang) != 1 or script.splitlines()[1:2] == ["set -e"]:
+              raise SystemExit("Unexpected build_boot.sh header; refusing to alter an unreviewed script")
+          script = script.replace(shebang, shebang + "set -e\n", 1)
+          old_submodule_update = "git submodule update --init --recursive"
+          if script.count(old_submodule_update) != 1:
+              raise SystemExit("Expected one recursive submodule update in build_boot.sh; refusing to run an unreviewed script")
+          script = script.replace(
+              old_submodule_update,
+              "# Disabled in this CI copy: KSU and NoMount revisions are pinned explicitly above.",
+              1,
+          )
+          old_patch_level = 'MONTH="$(date +%Y-%m)"'
+          new_patch_level = 'MONTH="${ANDROID_PATCH_LEVEL:?set the android_patch_level workflow input}"'
+          if script.count(old_patch_level) != 1:
+              raise SystemExit("Expected one original build_boot.sh Android patch-level assignment")
+          script = script.replace(old_patch_level, new_patch_level, 1)
+          path.write_text(script)
+          PY
+          if grep -Fq 'git submodule update --init --recursive' build_boot.sh; then
+            echo "build_boot.sh can still move pinned submodules" >&2
+            exit 1
+          fi
+          grep -Fq 'MONTH="${ANDROID_PATCH_LEVEL:?set the android_patch_level workflow input}"' build_boot.sh
+          grep -Fqx 'set -e' <(sed -n '2p' build_boot.sh)
+          sh -n build_boot.sh
+
+      - name: Download the original AstroByteX Clang toolchain
+        run: |
+          set -euo pipefail
+          wget --https-only --tries=5 --retry-connrefused \
+            -O llvm.tar.zst \
+            https://github.com/Ylarod/setup-ndk-clang/releases/download/prebuilt/clang-linux-x86-ndk-r29-r563880c.tar.zst
+          mkdir -p llvm-21
+          tar -I unzstd -xf llvm.tar.zst -C llvm-21
+          test -x llvm-21/bin/clang
+          llvm-21/bin/clang --version
+
+      - name: Download and verify NoMount v2.3.1 module ZIP
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 5 --retry-all-errors \
+            --output "$NOMOUNT_MODULE" \
+            https://github.com/maxsteeel/nomount/releases/download/v2.3.1/NoMount-v2.3.1-release-785.zip
+          printf '%s  %s\n' "$NOMOUNT_MODULE_SHA256" "$NOMOUNT_MODULE" | sha256sum --check
+          unzip -t "$NOMOUNT_MODULE"
+
+      - name: Build c2q boot.img and dtbo.img with AstroByteX script
+        run: |
+          set -euo pipefail
+          bash ./build_boot.sh c2q 2>&1 | tee build.log
+
+      - name: Verify outputs and archive build artifacts
+        run: |
+          set -euo pipefail
+          config=out/.config
+          boot_dir=out/arch/arm64/boot
+
+          for symbol in \
+            CONFIG_KSU \
+            CONFIG_KSU_HACK_ARM64_BRANCH_LINK \
+            CONFIG_NOMOUNT; do
+            grep -qx "$symbol=y" "$config" || {
+              echo "Required kernel option is not enabled: $symbol" >&2
+              exit 1
+            }
+          done
+
+          for symbol in \
+            CONFIG_KSU_SUSFS \
+            CONFIG_KSU_SUSFS_SUS_PATH \
+            CONFIG_KSU_SUSFS_SUS_MOUNT \
+            CONFIG_KSU_SUSFS_SUS_KSTAT \
+            CONFIG_KSU_SUSFS_SPOOF_UNAME \
+            CONFIG_KSU_SUSFS_ENABLE_LOG \
+            CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS \
+            CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG \
+            CONFIG_KSU_SUSFS_OPEN_REDIRECT \
+            CONFIG_KSU_SUSFS_SUS_MAP \
+            CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER \
+            CONFIG_KSU_SUSFS_SUS_MEMFD; do
+            if grep -Eq "^${symbol}=(y|m)$" "$config"; then
+              echo "SUSFS option is enabled: $symbol" >&2
+              exit 1
+            fi
+          done
+
+          for file in boot.img dtbo.img "$NOMOUNT_MODULE" "$boot_dir/Image" "$boot_dir/dts/dtb"; do
+            test -s "$file" || { echo "Missing or empty output: $file" >&2; exit 1; }
+          done
+
+          mkdir -p artifacts
+          cp boot.img dtbo.img "$NOMOUNT_MODULE" "$boot_dir/Image" "$boot_dir/dts/dtb" "$config" build.log artifacts/
+          {
+            echo "Device: Samsung Galaxy S20+ Snapdragon (c2q)"
+            echo "Kernel source commit: $(git rev-parse HEAD)"
+            echo "Kernel version baseline: 4.19.325-AstroForge"
+            echo "KernelSU fork commit: $(git -C KernelSU rev-parse HEAD)"
+            echo "KernelSU version code: ${KSU_VERSION_CODE} (AstroByteX non-GKI/c2q fork; not upstream 32767)"
+            echo "Manager package identity: ${KSU_PACKAGE_NAME}"
+            echo "Manager signature SHA-256: ${KSU_MANAGER_SIGNATURE_SHA256}"
+            echo "c2q hook: CONFIG_KSU_HACK_ARM64_BRANCH_LINK=y"
+            echo "SUSFS: disabled (no listed KernelSU SUSFS Kconfig option is enabled)"
+            echo "NoMount kernel driver commit: $(git -C NoMount rev-parse HEAD)"
+            echo "NoMount module: ${NOMOUNT_MODULE} (protocol v23)"
+            echo "NoMount module SHA-256: ${NOMOUNT_MODULE_SHA256}"
+            echo "Android patch level in boot header: ${ANDROID_PATCH_LEVEL}"
+            echo "Packaging: original AstroByteX build_boot.sh recipe, with only CI-local pin/config/patch-level adjustments"
+            echo "Validation: workflow checks source/config/output integrity; the kernel was not built or device-tested by the workflow author"
+          } > artifacts/build-metadata.txt
+          (cd artifacts && sha256sum boot.img dtbo.img "$NOMOUNT_MODULE" Image dtb .config build.log build-metadata.txt > SHA256SUMS.txt)
+
+      - name: Upload files for manual download
+        uses: actions/upload-artifact@v4
+        with:
+          name: c2q-android16-ksu32750-nomount-${{ github.run_number }}
+          path: source/artifacts/*
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
