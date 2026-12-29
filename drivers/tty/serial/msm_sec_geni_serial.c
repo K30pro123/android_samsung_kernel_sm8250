@@ -26,6 +26,17 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/dma-mapping.h>
 
+/*
+ * CONFIG_MSM_BT_POWER selects the behaviour for QCA chips, which wake the host
+ * through the RX line: it leaves RFR ready while the port is suspended. A
+ * Broadcom chip then never raises BT_HOST_WAKE, it just sends, and the
+ * suspended port loses the data. The common config enables both, so ignore it
+ * here on devices with a Broadcom chip.
+ */
+#if defined(CONFIG_BT_BCM4361) && defined(CONFIG_MSM_BT_POWER)
+#undef CONFIG_MSM_BT_POWER
+#endif
+
 /* UART specific GENI registers */
 #define SE_UART_LOOPBACK_CFG		(0x22C)
 #define SE_UART_TX_TRANS_CFG		(0x25C)
@@ -2635,7 +2646,7 @@ static int msm_geni_serial_startup(struct uart_port *uport)
 
 	if (msm_port->wakeup_irq > 0) {
 		ret = request_irq(msm_port->wakeup_irq, msm_geni_wakeup_isr,
-				IRQF_TRIGGER_FALLING | IRQF_ONESHOT,
+				IRQF_TRIGGER_FALLING | IRQF_ONESHOT | IRQF_NOBALANCING,
 				"hs_uart_wakeup", uport);
 		if (unlikely(ret)) {
 			dev_err(uport->dev, "%s:Failed to get WakeIRQ ret%d\n",
@@ -3702,7 +3713,7 @@ static int msm_geni_serial_probe(struct platform_device *pdev)
 					"msm_serial_geni%d", uport->line);
 	irq_set_status_flags(uport->irq, IRQ_NOAUTOEN);
 	ret = devm_request_irq(uport->dev, uport->irq, msm_geni_serial_isr,
-				IRQF_TRIGGER_HIGH, dev_port->name, uport);
+				IRQF_TRIGGER_HIGH | IRQF_NOBALANCING, dev_port->name, uport);
 	if (ret) {
 		dev_err(uport->dev, "%s: Failed to get IRQ ret %d\n",
 							__func__, ret);
