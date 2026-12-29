@@ -12,6 +12,9 @@
 #include <linux/export.h>
 #include <linux/capability.h>
 #include <linux/mnt_namespace.h>
+#ifdef CONFIG_KSU_SUSFS
+#include <linux/susfs_def.h>
+#endif
 #include <linux/user_namespace.h>
 #include <linux/namei.h>
 #include <linux/security.h>
