@@ -9,6 +9,8 @@ on:
     paths:
       - '.github/workflows/susfs-419331-c2q.yml'
       - 'arch/arm64/configs/vendor/not/susfs.config'
+      - 'arch/arm64/configs/vendor/samsung/c2q.config'
+      - 'arch/arm64/boot/dts/**'
       - 'build.sh'
       - 'block/**'
       - 'drivers/**'
@@ -75,7 +77,7 @@ jobs:
             CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y
             CONFIG_KSU_SUSFS_OPEN_REDIRECT=y
             CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y
-            CONFIG_DEFERRED_INITCALLS=y
+            CONFIG_KALLSYMS_ALL=y
             CONFIG_BCM_DHD_WLAN=y
             CONFIG_BROADCOM_WIFI=y
             CONFIG_BCM4375=y
@@ -89,6 +91,7 @@ jobs:
           done
           disabled=(
             '# CONFIG_KSU_MANUAL_HOOK is not set'
+            '# CONFIG_DEFERRED_INITCALLS is not set'
             '# CONFIG_KSU_SUSFS_SUS_MOUNT is not set'
             '# CONFIG_KSU_SUSFS_SUS_MAP is not set'
             '# CONFIG_KSU_SUSFS_SPOOF_UNAME is not set'

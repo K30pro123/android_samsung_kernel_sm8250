@@ -74,7 +74,6 @@ elif [ "$BUILD_MODE" = susfs ]; then
         'CONFIG_KSU_SUSFS_SPOOF_CMDLINE_OR_BOOTCONFIG=y' \
         'CONFIG_KSU_SUSFS_OPEN_REDIRECT=y' \
         'CONFIG_KSU_SUSFS_PRIORITY_UID_FILTER=y' \
-        'CONFIG_DEFERRED_INITCALLS=y' \
         'CONFIG_BCM_DHD_WLAN=y' \
         'CONFIG_BROADCOM_WIFI=y' \
         'CONFIG_BCM4375=y' \
@@ -86,7 +85,8 @@ elif [ "$BUILD_MODE" = susfs ]; then
         '# CONFIG_KSU_SUSFS_SUS_MOUNT is not set' \
         '# CONFIG_KSU_SUSFS_SUS_MAP is not set' \
         '# CONFIG_KSU_SUSFS_SPOOF_UNAME is not set' \
-        '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set'; do
+        '# CONFIG_KSU_SUSFS_HIDE_KSU_SUSFS_SYMBOLS is not set' \
+        '# CONFIG_DEFERRED_INITCALLS is not set'; do
         assert_config "$cfg"
     done
 fi
@@ -98,6 +98,12 @@ make -j$(nproc --all) O=out ARCH=arm64 \
     OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
     CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
     LLVM=1 LLVM_IAS=1 dtbo.img
+
+make -j$(nproc --all) O=out ARCH=arm64 \
+    CC=clang LD=ld.lld AS=llvm-as AR=llvm-ar NM=llvm-nm \
+    OBJCOPY=llvm-objcopy OBJDUMP=llvm-objdump STRIP=llvm-strip \
+    CROSS_COMPILE=aarch64-linux-gnu- CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+    LLVM=1 LLVM_IAS=1 dtbs
 
 # MinsOS regional overlay selection uses the Korean kernel configuration for
 # C code; command-line machine symbols only add CHN/JPN device-tree targets.
